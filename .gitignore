@@ -1,0 +1,17 @@
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+*.apk
+*.aab
+*.idsig
+*.keystore
+*.jks
+.DS_Store
+Thumbs.db
+app/libs/*.aar
+app/libs/*.jar
+app/src/main/assets/kws/*.onnx
+app/src/main/assets/kws/tokens.txt

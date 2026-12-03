@@ -1,0 +1,112 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'io.github.ryosxu.xiaoaiwake'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "io.github.ryosxu.xiaoaiwake"
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName "1.0.0"
+
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+    }
+
+    signingConfigs {
+        release {
+            def ksPath = System.getenv("RELEASE_KEYSTORE_PATH")
+            if (ksPath != null && !ksPath.isEmpty()) {
+                storeFile file(ksPath)
+                storePassword System.getenv("RELEASE_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("RELEASE_KEY_ALIAS")
+                keyPassword System.getenv("RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            def ksPath = System.getenv("RELEASE_KEYSTORE_PATH")
+            if (ksPath != null && !ksPath.isEmpty()) {
+                signingConfig signingConfigs.release
+            }
+        }
+        debug {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+}
+
+dependencies {
+    implementation files('libs/sherpa-onnx-2.0.3.aar')
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21'
+}
+
+def sherpaAarUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-2.0.3.aar"
+def kwsModelUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01-mobile.tar.bz2"
+def kwsModelDirName = "sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01-mobile"
+
+tasks.register('downloadSherpaDeps') {
+    description = 'Downloads sherpa-onnx AAR and offline Chinese KWS model files if absent.'
+    doLast {
+        def libsDir = file("$projectDir/libs")
+        def aarFile = file("$libsDir/sherpa-onnx-2.0.3.aar")
+        if (!aarFile.exists()) {
+            libsDir.mkdirs()
+            println "Downloading sherpa-onnx-2.0.3.aar..."
+            new URL(sherpaAarUrl).withInputStream { ins ->
+                aarFile.withOutputStream { out -> out << ins }
+            }
+        }
+
+        def kwsDir = file("$projectDir/src/main/assets/kws")
+        def requiredFiles = [
+            "encoder-epoch-12-avg-2-chunk-16-left-64.onnx",
+            "decoder-epoch-12-avg-2-chunk-16-left-64.onnx",
+            "joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+            "tokens.txt"
+        ]
+        boolean missingModel = requiredFiles.any { !file("$kwsDir/$it").exists() }
+        if (missingModel) {
+            kwsDir.mkdirs()
+            def tmpDir = file("$buildDir/tmp/kws-download")
+            tmpDir.mkdirs()
+            def archive = file("$tmpDir/kws-model.tar.bz2")
+            println "Downloading offline Chinese KWS model..."
+            new URL(kwsModelUrl).withInputStream { ins ->
+                archive.withOutputStream { out -> out << ins }
+            }
+            exec {
+                workingDir tmpDir
+                commandLine 'tar', '-xjf', archive.absolutePath
+            }
+            requiredFiles.each { fn ->
+                copy {
+                    from "$tmpDir/$kwsModelDirName/$fn"
+                    into kwsDir
+                }
+            }
+        }
+    }
+}
+
+preBuild.dependsOn('downloadSherpaDeps')
